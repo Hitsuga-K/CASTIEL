@@ -1,0 +1,22 @@
+{
+  "apps": [
+    {
+      "name": "Trae",
+      "path": "D:\\Trae\\Trae.exe",
+      "aliases": [
+        "трэ",
+        "трае"
+      ],
+      "arguments": []
+    },
+    {
+      "name": "PyCharm",
+      "path": "C:\\Program Files\\JetBrains\\PyCharm 2025.3.1\\bin\\pycharm64.exe",
+      "aliases": [
+        "пичарм",
+        "пайчарм"
+      ],
+      "arguments": []
+    }
+  ]
+}

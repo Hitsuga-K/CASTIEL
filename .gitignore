@@ -1,0 +1,33 @@
+# Python runtime and package cache
+.venv/
+.uv_cache/
+.tmp/
+.runtime/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Local settings, memories, and logs
+.env
+.env.*
+!.env.example
+data/settings.json
+data/memory/
+data/knowledge/
+data/logs/
+
+# Downloaded runtime binaries and model weights
+tools/uv.exe
+tools/python/
+tools/python-bin/
+tools/llama.cpp/
+models/*.gguf
+models/*.bin
+
+# Editor and operating-system files
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
