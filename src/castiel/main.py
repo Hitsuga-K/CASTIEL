@@ -1,7 +1,7 @@
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QActionGroup, QIcon
 from PySide6.QtWidgets import (
     QApplication,
     QMenu,
@@ -15,6 +15,7 @@ from castiel.config.settings import SettingsStore
 from castiel.core.chat_service import ChatService
 from castiel.knowledge.store import KnowledgeStore
 from castiel.llm.client import LlamaCppClient
+from castiel.llm.models import MODEL_OPTIONS
 from castiel.memory.store import MemoryStore
 from castiel.tools.registry import AppRegistry
 from castiel.ui.avatar_window import AvatarWindow
@@ -63,6 +64,25 @@ def main() -> int:
     menu.addAction("Память", chat.open_memory_dialog)
     menu.addAction("Ангельский архив", chat.open_knowledge_dialog)
     menu.addAction("Настройки", avatar.open_settings_dialog)
+    model_menu = menu.addMenu("Модели Qwen")
+    model_group = QActionGroup(model_menu)
+    model_group.setExclusive(True)
+    model_actions = {}
+    for model_option in MODEL_OPTIONS:
+        action = model_menu.addAction(model_option.name)
+        action.setCheckable(True)
+        action.setChecked(model_option.id == llm.model.id)
+        action.setToolTip(model_option.description)
+        model_group.addAction(action)
+        model_actions[model_option.id] = action
+
+        action.triggered.connect(
+            lambda _checked=False, model_id=model_option.id: select_model_from_tray(model_id)
+        )
+    chat.model_selection_changed.connect(
+        lambda model: model_actions[model.id].setChecked(True)
+    )
+
     sleep_action = menu.addAction("Режим сна")
     sleep_action.setCheckable(True)
     menu.addSeparator()
@@ -75,6 +95,24 @@ def main() -> int:
     show_avatar_action.triggered.connect(avatar.restore)
     hide_avatar_action.triggered.connect(avatar.hide)
     exit_action.triggered.connect(app.quit)
+
+    def select_model_from_tray(model_id: str) -> None:
+        if chat.is_busy:
+            model_actions[llm.model.id].setChecked(True)
+            QMessageBox.information(
+                chat,
+                "Модель CASTIEL",
+                "Дождитесь ответа Кастиэля, прежде чем менять модель.",
+            )
+            return
+        try:
+            selected = llm.select_model(model_id)
+        except ValueError as exc:
+            model_actions[llm.model.id].setChecked(True)
+            QMessageBox.warning(chat, "Модель CASTIEL", str(exc))
+            return
+        model_actions[selected.id].setChecked(True)
+        chat.update_model_selection(selected)
 
     def set_sleep_mode(sleeping: bool) -> None:
         if sleeping and chat.is_busy:

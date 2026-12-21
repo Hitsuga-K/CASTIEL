@@ -21,6 +21,7 @@ from castiel.core.chat_service import ChatService
 from castiel.config.paths import PROJECT_ROOT, is_within_project
 from castiel.knowledge.dialog import KnowledgeDialog
 from castiel.knowledge.store import ALLOWED_EXTENSIONS, MAX_FILE_BYTES, KnowledgeStore
+from castiel.llm.models import ModelOption
 from castiel.memory.store import MemoryStore
 from castiel.ui.memory_dialog import MemoryDialog
 from castiel.ui.model_dialog import ModelSelectionDialog
@@ -29,6 +30,7 @@ from castiel.ui.workers import ChatWorker
 
 class ChatWindow(QMainWindow):
     thinking_changed = Signal(bool)
+    model_selection_changed = Signal(object)
 
     def __init__(
         self,
@@ -155,8 +157,12 @@ class ChatWindow(QMainWindow):
             QMessageBox.warning(self, "Модель CASTIEL", str(exc))
             return
 
-        self.status.setText(f"Модель: {selected.name}")
-        self.model_button.setToolTip(selected.description)
+        self.update_model_selection(selected)
+
+    def update_model_selection(self, model: ModelOption) -> None:
+        self.status.setText(f"Модель: {model.name}")
+        self.model_button.setToolTip(model.description)
+        self.model_selection_changed.emit(model)
 
     def select_file(self) -> None:
         filters = " ".join(f"*{extension}" for extension in sorted(ALLOWED_EXTENSIONS))
