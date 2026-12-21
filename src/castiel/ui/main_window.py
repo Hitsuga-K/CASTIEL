@@ -4,8 +4,9 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
-    QHBoxLayout,
     QFileDialog,
+    QDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -22,6 +23,7 @@ from castiel.knowledge.dialog import KnowledgeDialog
 from castiel.knowledge.store import ALLOWED_EXTENSIONS, MAX_FILE_BYTES, KnowledgeStore
 from castiel.memory.store import MemoryStore
 from castiel.ui.memory_dialog import MemoryDialog
+from castiel.ui.model_dialog import ModelSelectionDialog
 from castiel.ui.workers import ChatWorker
 
 
@@ -64,7 +66,10 @@ class ChatWindow(QMainWindow):
         attachment_row.addWidget(self.attach_file_button)
         attachment_row.addWidget(self.clear_file_button)
 
-        self.status = QLabel("Локальная модель загрузится при первом сообщении.")
+        self.status = QLabel(f"Модель: {self.service.llm.model.name}")
+        self.model_button = QPushButton("Модель…")
+        self.model_button.setToolTip(self.service.llm.model.description)
+        self.model_button.clicked.connect(self.choose_model)
         self.send_button = QPushButton("Отправить")
         self.memory_button = QPushButton("Память")
         self.knowledge_button = QPushButton("Архив")
@@ -74,6 +79,7 @@ class ChatWindow(QMainWindow):
 
         buttons = QHBoxLayout()
         buttons.addWidget(self.status, 1)
+        buttons.addWidget(self.model_button)
         buttons.addWidget(self.memory_button)
         buttons.addWidget(self.knowledge_button)
         buttons.addWidget(self.send_button)
@@ -129,7 +135,28 @@ class ChatWindow(QMainWindow):
         if self._sleeping:
             self.status.setText("Кастиэль отдыхает. Разбудите его через меню.")
         else:
-            self.status.setText("Локальная модель загрузится при первом сообщении.")
+            self.status.setText(f"Модель: {self.service.llm.model.name}")
+
+    def choose_model(self) -> None:
+        if self.is_busy:
+            QMessageBox.information(
+                self,
+                "Модель CASTIEL",
+                "Дождитесь ответа Кастиэля, прежде чем менять модель.",
+            )
+            return
+
+        dialog = ModelSelectionDialog(self.service.llm.model.id, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        try:
+            selected = self.service.llm.select_model(dialog.model_id)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Модель CASTIEL", str(exc))
+            return
+
+        self.status.setText(f"Модель: {selected.name}")
+        self.model_button.setToolTip(selected.description)
 
     def select_file(self) -> None:
         filters = " ".join(f"*{extension}" for extension in sorted(ALLOWED_EXTENSIONS))
@@ -196,6 +223,7 @@ class ChatWindow(QMainWindow):
         self.clear_selected_file()
         self.status.setText("Думаю…")
         self.send_button.setEnabled(False)
+        self.model_button.setEnabled(False)
         self.thinking_changed.emit(True)
 
         self._worker = ChatWorker(self.service, message, selected_file)
@@ -219,6 +247,7 @@ class ChatWindow(QMainWindow):
         if self._worker is not None:
             self._worker.deleteLater()
             self._worker = None
+        self.model_button.setEnabled(True)
 
     def open_memory_dialog(self) -> None:
         dialog = MemoryDialog(self.memory, self)

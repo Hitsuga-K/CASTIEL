@@ -18,6 +18,26 @@ class OpenFileIntent:
     path: str
 
 
+@dataclass(frozen=True)
+class OpenBrowserIntent:
+    pass
+
+
+@dataclass(frozen=True)
+class WebSearchIntent:
+    query: str
+
+
+@dataclass(frozen=True)
+class ImageSearchIntent:
+    query: str
+
+
+@dataclass(frozen=True)
+class OpenWebsiteIntent:
+    site: str
+
+
 def is_open_default_browser_request(text: str) -> bool:
     normalized = re.sub(r"[^\w\s]", " ", text.casefold(), flags=re.UNICODE)
     normalized = " ".join(normalized.split())
@@ -159,7 +179,18 @@ def is_open_file_request(text: str) -> bool:
     return bool(actions.intersection(normalized.split()))
 
 
-def parse_intent(response: str) -> OpenAppIntent | OpenLocationIntent | OpenFileIntent | None:
+def parse_intent(
+    response: str,
+) -> (
+    OpenAppIntent
+    | OpenLocationIntent
+    | OpenFileIntent
+    | OpenBrowserIntent
+    | WebSearchIntent
+    | ImageSearchIntent
+    | OpenWebsiteIntent
+    | None
+):
     """Accept only a complete, exact JSON object with a fixed action schema."""
     candidate = response.strip()
     if not candidate.startswith("{") or not candidate.endswith("}"):
@@ -173,6 +204,27 @@ def parse_intent(response: str) -> OpenAppIntent | OpenLocationIntent | OpenFile
     intent_type = payload.get("type")
     if not isinstance(intent_type, str):
         return None
+
+    if intent_type == "open_browser" and set(payload) == {"type"}:
+        return OpenBrowserIntent()
+
+    if intent_type in {"web_search", "image_search"}:
+        if set(payload) != {"type", "query"} or not isinstance(payload.get("query"), str):
+            return None
+        query = payload["query"].strip()
+        if not query or len(query) > 500:
+            return None
+        if intent_type == "web_search":
+            return WebSearchIntent(query=query)
+        return ImageSearchIntent(query=query)
+
+    if intent_type == "open_website":
+        if set(payload) != {"type", "site"} or not isinstance(payload.get("site"), str):
+            return None
+        site = payload["site"].strip()
+        if not site or len(site) > 2_048:
+            return None
+        return OpenWebsiteIntent(site=site)
 
     if intent_type == "open_file":
         if set(payload) != {"type", "path"} or not isinstance(payload.get("path"), str):

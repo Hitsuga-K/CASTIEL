@@ -9,6 +9,7 @@ from urllib.request import Request, urlopen
 
 from castiel.config.paths import LOG_DIR
 from castiel.config.settings import AppSettings, SettingsStore
+from castiel.llm.models import ModelOption, get_model_option
 
 
 class ModelUnavailableError(RuntimeError):
@@ -25,18 +26,33 @@ class LlamaCppClient:
         self._base_url: str | None = None
         self._log_handle = None
 
-    def _get_executable_and_model(self) -> tuple[Path, Path]:
+    @property
+    def model(self) -> ModelOption:
+        return get_model_option(self._settings.model_id)
+
+    def select_model(self, model_id: str) -> ModelOption:
+        selected = get_model_option(model_id)
+        if selected.id == self._settings.model_id:
+            return selected
+        self.shutdown()
+        self._settings = self._settings_store.update(model_id=selected.id)
+        return selected
+
+    def _get_executable_and_model(self) -> tuple[Path, ModelOption, Path | None]:
         executable = self._settings_store.resolve_project_path(self._settings.server_path)
-        model = self._settings_store.resolve_project_path(self._settings.model_path)
         if not executable.is_file():
             raise ModelUnavailableError(
                 "Не найден llama-server.exe. Разместите CPU-сборку в tools/llama.cpp/."
             )
-        if not model.is_file():
-            raise ModelUnavailableError(
-                "Не найдена модель Qwen3-0.6B. Ожидается файл models/qwen3-0.6b-q4_k_m.gguf."
-            )
-        return executable, model
+        option = self.model
+        model_path = None
+        if option.hf_repo is None:
+            model_path = self._settings_store.resolve_project_path(self._settings.model_path)
+            if not model_path.is_file():
+                raise ModelUnavailableError(
+                    "Не найдена модель Qwen3-0.6B. Ожидается файл models/qwen3-0.6b-q4_k_m.gguf."
+                )
+        return executable, option, model_path
 
     @staticmethod
     def _free_local_port() -> int:
@@ -48,14 +64,18 @@ class LlamaCppClient:
         if self._process and self._process.poll() is None and self._base_url:
             return self._base_url
 
-        executable, model = self._get_executable_and_model()
+        executable, model, model_path = self._get_executable_and_model()
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         self._log_handle = (LOG_DIR / "llama-server.log").open("ab")
         port = self._free_local_port()
         command = [
             str(executable),
-            "--model",
-            str(model),
+        ]
+        if model.hf_repo:
+            command.extend(["--hf-repo", model.hf_repo])
+        elif model_path is not None:
+            command.extend(["--model", str(model_path)])
+        command.extend([
             "--host",
             "127.0.0.1",
             "--port",
@@ -65,7 +85,7 @@ class LlamaCppClient:
             "--threads",
             str(max(1, min(self._settings.cpu_threads, 4))),
             "--jinja",
-        ]
+        ])
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
             self._process = subprocess.Popen(
@@ -83,7 +103,8 @@ class LlamaCppClient:
             raise ModelUnavailableError(f"Не удалось запустить локальный сервер модели: {exc}") from exc
 
         self._base_url = f"http://127.0.0.1:{port}"
-        deadline = time.monotonic() + 90
+        startup_timeout = 1800 if model.hf_repo else 90
+        deadline = time.monotonic() + startup_timeout
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
                 self._close_log()
@@ -99,7 +120,8 @@ class LlamaCppClient:
 
         self.shutdown()
         raise ModelUnavailableError(
-            "Локальная модель не ответила за 90 секунд. Журнал: data/logs/llama-server.log."
+            f"Модель не ответила за {startup_timeout} секунд. "
+            "Первое скачивание может занять время. Журнал: data/logs/llama-server.log."
         )
 
     def chat(self, messages: list[dict[str, str]]) -> str:

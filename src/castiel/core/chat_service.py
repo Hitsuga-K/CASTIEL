@@ -8,9 +8,13 @@ from castiel.tools.browser import open_default_browser, open_website, search_ima
 from castiel.tools.computer_actions import ComputerActionRouter
 from castiel.tools.files import explicit_file_paths, open_explicit_file
 from castiel.tools.intents import (
+    ImageSearchIntent,
+    OpenBrowserIntent,
     OpenAppIntent,
     OpenFileIntent,
     OpenLocationIntent,
+    OpenWebsiteIntent,
+    WebSearchIntent,
     is_open_default_browser_request,
     is_open_file_request,
     parse_image_search_request,
@@ -141,6 +145,19 @@ class ChatService:
                 "\n\nСписок разрешённых приложений пуст. Если пользователь просит запустить приложение, "
                 "объясни, что его сначала нужно добавить в настройки аватара. Не выдумывай намерение запуска."
             )
+        profile += (
+            "\n\nДействия в браузере выполняй только по прямой просьбе пользователя. "
+            "Для обычного веб-поиска верни только JSON "
+            '{"type":"web_search","query":"точный запрос"}. '
+            "Для поиска изображений верни только JSON "
+            '{"type":"image_search","query":"точная тема"}. '
+            "Для открытия сайта верни только JSON "
+            '{"type":"open_website","site":"название сайта или URL"}. '
+            "Если пользователь просит только открыть браузер, верни ровно "
+            '{"type":"open_browser"}. '
+            "Не возвращай JSON для обычных вопросов и не утверждай, что действие выполнено, "
+            "пока приложение не вернуло результат."
+        )
         return profile
 
     def respond(
@@ -158,6 +175,63 @@ class ChatService:
         self.memory.add_chat("user", history_message)
         memories = self.memory.search_memories(message)
         file_paths = explicit_file_paths([message, *memories])
+        messages = [
+            {
+                "role": "system",
+                "content": self._system_prompt(
+                    message,
+                    selected_file,
+                    memories=memories,
+                    file_paths=file_paths,
+                ),
+            }
+        ]
+        messages.extend(self.memory.recent_chat(limit=12))
+        response = self.llm.chat(messages)
+
+        intent = parse_intent(response)
+        if isinstance(intent, OpenAppIntent):
+            result = self.apps.launch(intent.name)
+            if "не найдено в списке разрешённых приложений" in result:
+                result = self.computer_actions.handle_open(message, memories) or result
+            self.memory.log_action("open_app", f"{intent.name}: {result}")
+            self.memory.add_chat("assistant", result)
+            return result
+        if isinstance(intent, OpenLocationIntent) and self.knowledge is not None:
+            result = self.knowledge.open_location(intent.name)
+            self.memory.log_action("open_location", f"{intent.name}: {result}")
+            self.memory.add_chat("assistant", result)
+            return result
+        if isinstance(intent, OpenFileIntent):
+            if is_open_file_request(message):
+                result = open_explicit_file(intent.path, file_paths)
+            else:
+                result = "Файл не открыт: в сообщении нет прямой просьбы его открыть."
+            self.memory.log_action("open_file", f"{intent.path}: {result}")
+            self.memory.add_chat("assistant", result)
+            return result
+
+        if isinstance(intent, OpenBrowserIntent):
+            result = open_default_browser()
+            self.memory.log_action("open_default_browser", result)
+            self.memory.add_chat("assistant", result)
+            return result
+        if isinstance(intent, OpenWebsiteIntent):
+            result = open_website(intent.site)
+            self.memory.log_action("open_website", f"{intent.site}: {result}")
+            self.memory.add_chat("assistant", result)
+            return result
+        if isinstance(intent, WebSearchIntent):
+            result = search_web(intent.query)
+            self.memory.log_action("web_search", f"{intent.query}: {result}")
+            self.memory.add_chat("assistant", result)
+            return result
+        if isinstance(intent, ImageSearchIntent):
+            result = search_images(intent.query)
+            self.memory.log_action("image_search", f"{intent.query}: {result}")
+            self.memory.add_chat("assistant", result)
+            return result
+
         image_query = parse_image_search_request(message)
         if image_query is not None:
             result = search_images(image_query)
@@ -190,40 +264,6 @@ class ChatService:
             self.memory.log_action("open_item", action_result)
             self.memory.add_chat("assistant", action_result)
             return action_result
-
-        messages = [
-            {
-                "role": "system",
-                "content": self._system_prompt(
-                    message,
-                    selected_file,
-                    memories=memories,
-                    file_paths=file_paths,
-                ),
-            }
-        ]
-        messages.extend(self.memory.recent_chat(limit=12))
-        response = self.llm.chat(messages)
-
-        intent = parse_intent(response)
-        if isinstance(intent, OpenAppIntent):
-            result = self.apps.launch(intent.name)
-            self.memory.log_action("open_app", f"{intent.name}: {result}")
-            self.memory.add_chat("assistant", result)
-            return result
-        if isinstance(intent, OpenLocationIntent) and self.knowledge is not None:
-            result = self.knowledge.open_location(intent.name)
-            self.memory.log_action("open_location", f"{intent.name}: {result}")
-            self.memory.add_chat("assistant", result)
-            return result
-        if isinstance(intent, OpenFileIntent):
-            if is_open_file_request(message):
-                result = open_explicit_file(intent.path, file_paths)
-            else:
-                result = "Файл не открыт: в сообщении нет прямой просьбы его открыть."
-            self.memory.log_action("open_file", f"{intent.path}: {result}")
-            self.memory.add_chat("assistant", result)
-            return result
 
         self.memory.add_chat("assistant", response)
         return response

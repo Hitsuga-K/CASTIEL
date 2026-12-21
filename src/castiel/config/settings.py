@@ -11,10 +11,12 @@ from castiel.config.paths import (
     SETTINGS_FILE,
     is_within_project,
 )
+from castiel.llm.models import DEFAULT_MODEL_ID
 
 
 @dataclass
 class AppSettings:
+    model_id: str = DEFAULT_MODEL_ID
     model_path: str = str(MODEL_FILE.relative_to(PROJECT_ROOT))
     server_path: str = str(LLAMA_SERVER_FILE.relative_to(PROJECT_ROOT))
     database_path: str = str(MEMORY_DB_FILE.relative_to(PROJECT_ROOT))
