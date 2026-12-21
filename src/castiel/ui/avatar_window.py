@@ -25,6 +25,18 @@ from castiel.tools.registry import AppRegistry
 from castiel.ui.app_registry_dialog import AppRegistryDialog
 
 
+_WALK_DIRECTIONS = (
+    (1.0, 0.0),
+    (-1.0, 0.0),
+    (0.0, 1.0),
+    (0.0, -1.0),
+    (0.7071067812, 0.7071067812),
+    (0.7071067812, -0.7071067812),
+    (-0.7071067812, 0.7071067812),
+    (-0.7071067812, -0.7071067812),
+)
+
+
 class SettingsDialog(QDialog):
     def __init__(self, settings_store: SettingsStore, parent=None) -> None:
         super().__init__(parent)
@@ -101,6 +113,7 @@ class AvatarWindow(QWidget):
         self._walk_active = False
         self._state = "idle"
         self._walk_direction = 1
+        self._walk_vector = (1.0, 0.0)
         self._movie: QMovie | None = None
         self._last_walk_tick = time.monotonic()
         self._drag_offset: QPoint | None = None
@@ -272,6 +285,10 @@ class AvatarWindow(QWidget):
         if self.command_frame.isVisible() or QApplication.activeModalWidget() is not None:
             self._schedule_random_walk()
             return
+        self._walk_vector = random.choice(_WALK_DIRECTIONS)
+        horizontal_direction = self._walk_vector[0]
+        if horizontal_direction:
+            self._walk_direction = 1 if horizontal_direction > 0 else -1
         self._walk_active = True
         self._state = "walking"
         self._last_walk_tick = time.monotonic()
@@ -307,17 +324,32 @@ class AvatarWindow(QWidget):
         right = max(left, area.right() - self.width() + 1)
         top = area.top()
         bottom = max(top, area.bottom() - self.height() + 1)
-        next_x = self.x() + self._walk_direction * 90 * elapsed
-        if next_x >= right:
+        direction_x, direction_y = self._walk_vector
+        step = 90 * elapsed
+        next_x = self.x() + direction_x * step
+        next_y = self.y() + direction_y * step
+
+        if direction_x > 0 and next_x >= right:
             next_x = right
-            self._walk_direction = -1
-            self._display_walking_frame()
-        elif next_x <= left:
+            direction_x = -direction_x
+        elif direction_x < 0 and next_x <= left:
             next_x = left
-            self._walk_direction = 1
-            self._display_walking_frame()
-        next_y = min(max(self.y(), top), bottom)
-        self.move(round(next_x), next_y)
+            direction_x = -direction_x
+        if direction_y > 0 and next_y >= bottom:
+            next_y = bottom
+            direction_y = -direction_y
+        elif direction_y < 0 and next_y <= top:
+            next_y = top
+            direction_y = -direction_y
+
+        self._walk_vector = (direction_x, direction_y)
+        if direction_x:
+            new_facing = 1 if direction_x > 0 else -1
+            if new_facing != self._walk_direction:
+                self._walk_direction = new_facing
+                self._display_walking_frame()
+
+        self.move(round(next_x), round(next_y))
 
     def set_walking(self, enabled: bool) -> None:
         enabled = bool(enabled)
