@@ -17,10 +17,13 @@ from PySide6.QtWidgets import (
 
 from castiel.tools.registry import AppRegistry
 
+from castiel.ui.popup_theme import style_dialog, dialog_notice
+
 
 class AppRegistryDialog(QDialog):
     def __init__(self, registry: AppRegistry, parent=None) -> None:
         super().__init__(parent)
+        style_dialog(self)
         self.registry = registry
         self.setWindowTitle("Разрешённые приложения")
         self.resize(650, 400)
@@ -41,6 +44,7 @@ class AppRegistryDialog(QDialog):
         actions.addWidget(self.remove_button)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText("Закрыть")
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
 
@@ -56,7 +60,7 @@ class AppRegistryDialog(QDialog):
         try:
             entries = self.registry.apps()
         except ValueError as exc:
-            QMessageBox.warning(self, "Список приложений", str(exc))
+            dialog_notice(self, "Список приложений", str(exc))
             return
         for entry in entries:
             item = QListWidgetItem(f"{entry.name}  —  {entry.path}")
@@ -94,7 +98,7 @@ class AppRegistryDialog(QDialog):
         try:
             self.registry.add_app(name, path, aliases)
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Не удалось добавить приложение", str(exc))
+            dialog_notice(self, "Не удалось добавить приложение", str(exc))
             return
         self.refresh()
 
@@ -103,7 +107,7 @@ class AppRegistryDialog(QDialog):
         if item is None:
             return
         name = str(item.data(Qt.ItemDataRole.UserRole))
-        answer = QMessageBox.question(
+        answer = dialog_notice(
             self,
             "Удалить приложение",
             f"Убрать «{name}» из разрешённого списка? Само приложение останется на месте.",
@@ -114,6 +118,6 @@ class AppRegistryDialog(QDialog):
             try:
                 self.registry.remove_app(name)
             except (OSError, ValueError) as exc:
-                QMessageBox.warning(self, "Не удалось удалить приложение", str(exc))
+                dialog_notice(self, "Не удалось удалить приложение", str(exc))
             else:
                 self.refresh()

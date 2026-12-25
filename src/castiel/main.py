@@ -4,8 +4,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QActionGroup, QIcon
 from PySide6.QtWidgets import (
     QApplication,
-    QMenu,
-    QMessageBox,
     QStyle,
     QSystemTrayIcon,
 )
@@ -20,12 +18,14 @@ from castiel.memory.store import MemoryStore
 from castiel.tools.registry import AppRegistry
 from castiel.ui.avatar_window import AvatarWindow
 from castiel.ui.main_window import ChatWindow
+from castiel.ui.popup_theme import bind_tray_menu, dialog_notice, install_popup_theme, make_menu, style_menu
 
 
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("CASTIEL")
     app.setQuitOnLastWindowClosed(False)
+    install_popup_theme(app)
 
     try:
         settings_store = SettingsStore()
@@ -36,14 +36,12 @@ def main() -> int:
         llm = LlamaCppClient(settings, settings_store)
         service = ChatService(llm, memory, AppRegistry(), knowledge=knowledge)
     except Exception as exc:
-        QMessageBox.critical(None, "CASTIEL", f"Не удалось запустить приложение:\n{exc}")
+        dialog_notice(None, "CASTIEL", f"Не удалось запустить приложение:\n{exc}")
         return 1
 
-    chat = ChatWindow(service, memory, knowledge)
+    chat = ChatWindow(service, memory, knowledge, settings_store)
     avatar = AvatarWindow(settings_store)
-    avatar.open_chat.connect(chat.show)
-    avatar.open_chat.connect(chat.raise_)
-    avatar.open_chat.connect(chat.activateWindow)
+    avatar.open_chat.connect(chat.open_chat_page)
     avatar.submit_command.connect(chat.submit_text)
     avatar.open_memory.connect(chat.open_memory_dialog)
     avatar.open_settings.connect(avatar.open_settings_dialog)
@@ -57,14 +55,14 @@ def main() -> int:
     tray = QSystemTrayIcon(tray_icon, app)
     tray.setToolTip("CASTIEL")
 
-    menu = QMenu()
+    menu = make_menu()
     show_chat_action = menu.addAction("Открыть чат")
     show_avatar_action = menu.addAction("Показать аватар")
     hide_avatar_action = menu.addAction("Скрыть аватар")
     menu.addAction("Память", chat.open_memory_dialog)
     menu.addAction("Ангельский архив", chat.open_knowledge_dialog)
     menu.addAction("Настройки", avatar.open_settings_dialog)
-    model_menu = menu.addMenu("Модели Qwen")
+    model_menu = style_menu(menu.addMenu("Модели Qwen"))
     model_group = QActionGroup(model_menu)
     model_group.setExclusive(True)
     model_actions = {}
@@ -87,11 +85,9 @@ def main() -> int:
     sleep_action.setCheckable(True)
     menu.addSeparator()
     exit_action = menu.addAction("Выход")
-    tray.setContextMenu(menu)
+    bind_tray_menu(tray, menu)
 
-    show_chat_action.triggered.connect(chat.show)
-    show_chat_action.triggered.connect(chat.raise_)
-    show_chat_action.triggered.connect(chat.activateWindow)
+    show_chat_action.triggered.connect(chat.open_chat_page)
     show_avatar_action.triggered.connect(avatar.restore)
     hide_avatar_action.triggered.connect(avatar.hide)
     exit_action.triggered.connect(app.quit)
@@ -99,7 +95,7 @@ def main() -> int:
     def select_model_from_tray(model_id: str) -> None:
         if chat.is_busy:
             model_actions[llm.model.id].setChecked(True)
-            QMessageBox.information(
+            dialog_notice(
                 chat,
                 "Модель CASTIEL",
                 "Дождитесь ответа Кастиэля, прежде чем менять модель.",
@@ -109,14 +105,14 @@ def main() -> int:
             selected = llm.select_model(model_id)
         except ValueError as exc:
             model_actions[llm.model.id].setChecked(True)
-            QMessageBox.warning(chat, "Модель CASTIEL", str(exc))
+            dialog_notice(chat, "Модель CASTIEL", str(exc))
             return
         model_actions[selected.id].setChecked(True)
         chat.update_model_selection(selected)
 
     def set_sleep_mode(sleeping: bool) -> None:
         if sleeping and chat.is_busy:
-            QMessageBox.information(
+            dialog_notice(
                 chat,
                 "CASTIEL",
                 "Дождитесь ответа Кастиэля, прежде чем включать режим сна.",
@@ -136,13 +132,13 @@ def main() -> int:
     sleep_action.toggled.connect(set_sleep_mode)
     avatar.sleep_requested.connect(set_sleep_mode)
     tray.activated.connect(
-        lambda reason: chat.show()
+        lambda reason: chat.open_chat_page()
         if reason == QSystemTrayIcon.ActivationReason.DoubleClick
         else None
     )
 
     if not QSystemTrayIcon.isSystemTrayAvailable():
-        QMessageBox.information(
+        dialog_notice(
             None,
             "CASTIEL",
             "Системный трей недоступен. Полный чат открыт, чтобы приложение можно было вернуть.",

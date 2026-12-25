@@ -8,10 +8,13 @@ from PySide6.QtWidgets import (
 
 from castiel.llm.models import MODEL_OPTIONS, get_model_option
 
+from castiel.ui.popup_theme import style_dialog, dialog_notice
+
 
 class ModelSelectionDialog(QDialog):
     def __init__(self, current_model_id: str, parent=None) -> None:
         super().__init__(parent)
+        style_dialog(self)
         self.setWindowTitle("Модель CASTIEL")
         self.resize(520, 230)
 

@@ -12,10 +12,13 @@ from PySide6.QtWidgets import (
 
 from castiel.memory.store import MemoryStore
 
+from castiel.ui.popup_theme import style_dialog, dialog_notice
+
 
 class MemoryDialog(QDialog):
     def __init__(self, store: MemoryStore, parent=None) -> None:
         super().__init__(parent)
+        style_dialog(self)
         self.store = store
         self.setWindowTitle("Ангельская память")
         self.resize(540, 360)
@@ -81,7 +84,7 @@ class MemoryDialog(QDialog):
         item = self.items.currentItem()
         if item is None:
             return
-        answer = QMessageBox.question(
+        answer = dialog_notice(
             self,
             "Удалить воспоминание",
             "Удалить выбранную запись из долговременной памяти?",

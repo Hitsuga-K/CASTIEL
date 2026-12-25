@@ -1,0 +1,157 @@
+{
+  "version": 2,
+  "size": [
+    256,
+    256
+  ],
+  "default_anchor": [
+    128,
+    232
+  ],
+  "states": {
+    "drag": {
+      "frames": 2,
+      "fps": 3,
+      "anchor": [
+        128,
+        20
+      ],
+      "anchor_kind": "cursor",
+      "loop": true,
+      "aliases": [
+        "grab"
+      ]
+    },
+    "fall": {
+      "frames": 2,
+      "fps": 7,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": true
+    },
+    "land": {
+      "frames": 2,
+      "fps": 8,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": false
+    },
+    "window_stand": {
+      "frames": 1,
+      "fps": 1,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "window_top",
+      "loop": false
+    },
+    "window_sit": {
+      "frames": 1,
+      "fps": 1,
+      "anchor": [
+        128,
+        176
+      ],
+      "anchor_kind": "window_top",
+      "loop": false,
+      "aliases": [
+        "sit"
+      ]
+    },
+    "window_climb": {
+      "frames": 6,
+      "fps": 8,
+      "anchor": [
+        232,
+        92
+      ],
+      "anchor_kind": "edge",
+      "loop": true,
+      "direction": "right",
+      "mirror_for_left": true,
+      "aliases": [
+        "climb"
+      ]
+    },
+    "window_peek": {
+      "frames": 2,
+      "fps": 2,
+      "anchor": [
+        232,
+        128
+      ],
+      "anchor_kind": "edge",
+      "loop": true,
+      "direction": "right",
+      "mirror_for_left": true,
+      "aliases": [
+        "peek"
+      ]
+    },
+    "idle": {
+      "frames": 1,
+      "fps": 1,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": false
+    },
+    "walk": {
+      "frames": 8,
+      "fps": 10,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": true,
+      "direction": "right",
+      "mirror_for_left": true
+    },
+    "reading": {
+      "frames": 1,
+      "fps": 1,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": false
+    },
+    "thinking": {
+      "frames": 1,
+      "fps": 1,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": false
+    },
+    "sleep": {
+      "frames": 1,
+      "fps": 1,
+      "anchor": [
+        128,
+        232
+      ],
+      "anchor_kind": "ground",
+      "loop": false
+    }
+  },
+  "aliases": {
+    "grab": "drag",
+    "sit": "window_sit",
+    "climb": "window_climb",
+    "peek": "window_peek"
+  }
+}

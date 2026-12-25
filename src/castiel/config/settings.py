@@ -26,6 +26,8 @@ class AppSettings:
     avatar_size: int = 160
     avatar_opacity: float = 1.0
     avatar_walking: bool = True
+    avatar_window_interactions: bool = True
+    ui_animations: bool = True
     avatar_x: int | None = None
     avatar_y: int | None = None
 

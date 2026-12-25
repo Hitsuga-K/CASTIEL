@@ -25,10 +25,13 @@ CATEGORY_LABELS = {
     "unverified": "Неподтверждённый материал",
 }
 
+from castiel.ui.popup_theme import style_dialog, dialog_notice
+
 
 class KnowledgeDialog(QDialog):
     def __init__(self, store: KnowledgeStore, parent=None) -> None:
         super().__init__(parent)
+        style_dialog(self)
         self.store = store
         self.setWindowTitle("Ангельский архив")
         self.resize(700, 460)
@@ -114,12 +117,12 @@ class KnowledgeDialog(QDialog):
                     totals.skipped_files + report.skipped_files,
                 )
         except (OSError, ValueError) as exc:
-            QMessageBox.warning(self, "Ангельский архив", str(exc))
+            dialog_notice(self, "Ангельский архив", str(exc))
             self.refresh()
             return
 
         self.refresh()
-        QMessageBox.information(
+        dialog_notice(
             self,
             "Ангельский архив",
             f"Добавлено файлов: {totals.indexed_files}\n"
@@ -132,7 +135,7 @@ class KnowledgeDialog(QDialog):
         if item is None:
             return
         relative_path = str(item.data(Qt.ItemDataRole.UserRole))
-        answer = QMessageBox.question(
+        answer = dialog_notice(
             self,
             "Удалить источник",
             f"Удалить {relative_path} из локального архива? Исходный файл останется на месте.",

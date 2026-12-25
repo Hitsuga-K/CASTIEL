@@ -41,6 +41,9 @@ class OpenWebsiteIntent:
 def is_open_default_browser_request(text: str) -> bool:
     normalized = re.sub(r"[^\w\s]", " ", text.casefold(), flags=re.UNICODE)
     normalized = " ".join(normalized.split())
+    normalized = re.sub(r"^(?:кастиэль|кастиль|castiel|капри)\s+", "", normalized)
+    normalized = re.sub(r"^пожалуйста\s+|\s+пожалуйста$", "", normalized)
+    normalized = re.sub(r"^можешь\s+(?:мне\s+)?", "", normalized)
     return normalized in {
         "открой браузер",
         "открыть браузер",

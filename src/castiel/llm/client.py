@@ -12,6 +12,14 @@ from castiel.config.settings import AppSettings, SettingsStore
 from castiel.llm.models import ModelOption, get_model_option
 
 
+def conservative_token_count(messages: list[dict[str, str]]) -> int:
+    """Byte-level upper estimate plus role/template overhead for older servers."""
+    return 64 + sum(
+        24 + len(message["role"].encode("utf-8")) + len(message["content"].encode("utf-8"))
+        for message in messages
+    )
+
+
 class ModelUnavailableError(RuntimeError):
     pass
 
@@ -25,10 +33,22 @@ class LlamaCppClient:
         self._process: subprocess.Popen[bytes] | None = None
         self._base_url: str | None = None
         self._log_handle = None
+        self._tokenizer_available: bool | None = None
+        self._template_available: bool | None = None
+        self.using_byte_estimate = False
 
     @property
     def model(self) -> ModelOption:
         return get_model_option(self._settings.model_id)
+
+    @property
+    def context_window(self) -> int:
+        return max(1024, min(int(self._settings.context_tokens), 8192))
+
+    @property
+    def generation_limit(self) -> int:
+        return min(max(64, min(int(self._settings.generation_tokens), 1024)),
+                   self.context_window // 2)
 
     def select_model(self, model_id: str) -> ModelOption:
         selected = get_model_option(model_id)
@@ -81,7 +101,10 @@ class LlamaCppClient:
             "--port",
             str(port),
             "--ctx-size",
-            str(max(1024, min(self._settings.context_tokens, 8192))),
+            str(self.context_window),
+            "--parallel",
+            "1",
+            "--no-context-shift",
             "--threads",
             str(max(1, min(self._settings.cpu_threads, 4))),
             "--jinja",
@@ -124,13 +147,80 @@ class LlamaCppClient:
             "Первое скачивание может занять время. Журнал: data/logs/llama-server.log."
         )
 
-    def chat(self, messages: list[dict[str, str]]) -> str:
+    def _local_json(self, endpoint: str, payload: dict) -> dict:
+        base_url = self._start_server()
+        request = Request(
+            f"{base_url}{endpoint}",
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=15) as response:
+            result = json.loads(response.read().decode("utf-8"))
+        if not isinstance(result, dict):
+            raise ValueError("Некорректный ответ токенизатора.")
+        return result
+
+    def _tokenize(self, prompt: str) -> int:
+        tokens = self._local_json("/tokenize", {
+            "content": prompt, "add_special": True, "parse_special": True,
+        })["tokens"]
+        if not isinstance(tokens, list) or not tokens or not all(isinstance(t, int) for t in tokens):
+            raise ValueError("Некорректный список токенов.")
+        self._tokenizer_available = True
+        return len(tokens)
+
+    def count_tokens(self, messages: list[dict[str, str]]) -> int:
+        """Prefer actual template; older servers can still tokenize raw chat data."""
+        self._start_server()
+        if self._tokenizer_available is False:
+            self.using_byte_estimate = True
+            return conservative_token_count(messages)
+
+        template_prompt = None
+        if self._template_available is not False:
+            try:
+                template_prompt = self._local_json("/apply-template", {
+                    "messages": messages,
+                    "chat_template_kwargs": {"enable_thinking": False},
+                })["prompt"]
+                if not isinstance(template_prompt, str) or not template_prompt:
+                    raise ValueError("Некорректный шаблон чата.")
+                self._template_available = True
+            except HTTPError as exc:
+                if exc.code in {404, 405, 501}:
+                    self._template_available = False
+                template_prompt = None
+            except (OSError, URLError, TimeoutError, ValueError, KeyError, TypeError):
+                template_prompt = None
+        try:
+            if template_prompt is not None:
+                count = self._tokenize(template_prompt)
+                self.using_byte_estimate = False
+                return count
+            # Old llama.cpp: tokenization is still available, but not the template.
+            # JSON quotes/escaping and a generous per-role / fixed reserve make
+            # this safer than dividing Russian text by an English character ratio.
+            raw = json.dumps(messages, ensure_ascii=False)
+            count = self._tokenize(raw) + 32 * len(messages) + 128
+            self.using_byte_estimate = False
+            return count
+        except HTTPError as exc:
+            if exc.code in {404, 405, 501}:
+                self._tokenizer_available = False
+        except (OSError, URLError, TimeoutError, ValueError, KeyError, TypeError):
+            pass
+        self.using_byte_estimate = True
+        return conservative_token_count(messages)
+
+    def chat(self, messages: list[dict[str, str]], *,
+             max_tokens: int | None = None, temperature: float = 0.7) -> str:
         base_url = self._start_server()
         payload = {
             "messages": messages,
-            "temperature": 0.7,
+            "temperature": temperature,
             "top_p": 0.9,
-            "max_tokens": max(64, min(self._settings.generation_tokens, 1024)),
+            "max_tokens": self.generation_limit if max_tokens is None else max(1, min(int(max_tokens), self.context_window - 128)),
             "chat_template_kwargs": {"enable_thinking": False},
         }
         request = Request(
@@ -149,11 +239,14 @@ class LlamaCppClient:
             raise ModelUnavailableError(f"Не удалось получить ответ от локальной модели: {exc}") from exc
 
         try:
-            content = body["choices"][0]["message"]["content"]
+            choice = body["choices"][0]
+            content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             raise ModelUnavailableError("Локальная модель вернула ответ в неизвестном формате.") from exc
         if not isinstance(content, str):
             raise ModelUnavailableError("Локальная модель вернула пустой или неподдерживаемый ответ.")
+        if max_tokens is not None and choice.get("finish_reason") == "length":
+            raise ModelUnavailableError("Резюме достигло предела генерации и могло быть обрезано.")
         return content.strip()
 
     def _close_log(self) -> None:
@@ -165,6 +258,9 @@ class LlamaCppClient:
         process = self._process
         self._process = None
         self._base_url = None
+        self._tokenizer_available = None
+        self._template_available = None
+        self.using_byte_estimate = False
         if process and process.poll() is None:
             process.terminate()
             try:
