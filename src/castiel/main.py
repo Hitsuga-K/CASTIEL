@@ -1,14 +1,13 @@
 import sys
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QActionGroup, QIcon
+from PySide6.QtGui import QActionGroup
 from PySide6.QtWidgets import (
     QApplication,
-    QStyle,
     QSystemTrayIcon,
 )
 
-from castiel.config.paths import KNOWLEDGE_DB_FILE, PROJECT_ROOT
+from castiel.config.paths import KNOWLEDGE_DB_FILE
 from castiel.config.settings import SettingsStore
 from castiel.core.chat_service import ChatService
 from castiel.knowledge.store import KnowledgeStore
@@ -16,14 +15,17 @@ from castiel.llm.client import LlamaCppClient
 from castiel.llm.models import MODEL_OPTIONS
 from castiel.memory.store import MemoryStore
 from castiel.tools.registry import AppRegistry
+from castiel.ui.app_icon import castiel_icon, set_windows_app_identity
 from castiel.ui.avatar_window import AvatarWindow
 from castiel.ui.main_window import ChatWindow
 from castiel.ui.popup_theme import bind_tray_menu, dialog_notice, install_popup_theme, make_menu, style_menu
 
 
 def main() -> int:
+    set_windows_app_identity()
     app = QApplication(sys.argv)
     app.setApplicationName("CASTIEL")
+    app.setWindowIcon(castiel_icon())
     app.setQuitOnLastWindowClosed(False)
     install_popup_theme(app)
 
@@ -48,11 +50,7 @@ def main() -> int:
     avatar.exit_requested.connect(app.quit)
     chat.thinking_changed.connect(avatar.set_thinking)
 
-    icon_path = PROJECT_ROOT / "assets" / "avatar" / "castiel_idle.webp"
-    tray_icon = QIcon(str(icon_path))
-    if tray_icon.isNull():
-        tray_icon = app.style().standardIcon(QStyle.StandardPixmap.SP_ComputerIcon)
-    tray = QSystemTrayIcon(tray_icon, app)
+    tray = QSystemTrayIcon(app.windowIcon(), app)
     tray.setToolTip("CASTIEL")
 
     menu = make_menu()

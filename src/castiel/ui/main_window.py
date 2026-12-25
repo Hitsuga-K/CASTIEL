@@ -14,6 +14,7 @@ from castiel.core.chat_service import ChatService
 from castiel.knowledge.store import KnowledgeStore
 from castiel.llm.models import ModelOption
 from castiel.memory.store import MemoryStore
+from castiel.ui.app_icon import castiel_icon
 from castiel.ui.monochrome_theme import CharacterRail, PAGE_ORDER, PAGE_THEMES, STYLESHEET, WorkspaceTransitionOverlay
 from castiel.ui.workspace_pages import ArchivePage, FilePage, MemoryPage, ModelPage, secondary, title
 from castiel.ui.workers import ChatWorker
@@ -46,6 +47,7 @@ class ChatWindow(QMainWindow):
         self._transition = None
 
         self.setWindowTitle("CASTIEL")
+        self.setWindowIcon(castiel_icon())
         self.setWindowFlags(
             Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowSystemMenuHint | Qt.WindowType.WindowMinMaxButtonsHint

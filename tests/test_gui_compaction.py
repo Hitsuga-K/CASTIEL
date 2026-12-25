@@ -65,6 +65,12 @@ class GuiContextTest(unittest.TestCase):
                 try:
                     chat = next(w for w in app.topLevelWidgets() if isinstance(w, ChatWindow))
                     observed["chat"] = chat
+                    icon_sizes = {size.width() for size in app.windowIcon().availableSizes()}
+                    self.assertEqual(icon_sizes, {16, 24, 32, 48, 64, 128, 256})
+                    self.assertEqual({size.width() for size in chat.windowIcon().availableSizes()}, icon_sizes)
+                    tray = app.findChild(QSystemTrayIcon)
+                    self.assertIsNotNone(tray)
+                    self.assertEqual(tray.icon().cacheKey(), app.windowIcon().cacheKey())
                     avatar = next(w for w in app.topLevelWidgets() if isinstance(w, AvatarWindow))
                     avatar.move(100, 100)
                     avatar.show()
