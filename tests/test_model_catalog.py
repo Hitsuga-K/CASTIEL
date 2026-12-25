@@ -48,11 +48,15 @@ class ModelCatalogTests(unittest.TestCase):
         with self.assertRaises(ModelDownloadError):
             self.store.local_path(self.option)
         self.open.assert_not_called()
-        self.assertEqual(self.store.download(self.option, self.cancel), self.target)
+        # Windows TEMP can spell the same directory using an 8.3 alias. Compare
+        # existing canonical paths, retaining all byte and atomicity assertions.
+        self.assertEqual(self.store.download(self.option, self.cancel).resolve(strict=True),
+                         self.target.resolve(strict=True))
         self.assertEqual(self.target.read_bytes(), self.data)
         self.assertFalse(self.partial.exists())
         self.assertEqual(self.store.status(self.option).state, "installed")
-        self.assertEqual(self.store.local_path(self.option, verify=True), self.target)
+        self.assertEqual(self.store.local_path(self.option, verify=True).resolve(strict=True),
+                         self.target.resolve(strict=True))
         self.open.assert_called_once()
 
     def test_range_resume(self):
@@ -97,7 +101,8 @@ class ModelCatalogTests(unittest.TestCase):
         self.target.write_bytes(self.data)
         self.assertNotEqual(self.store.status(option).state, "installed")
         (self.target.parent / second.filename).write_bytes(self.data)
-        self.assertEqual(self.store.local_path(option, verify=True), self.target)
+        self.assertEqual(self.store.local_path(option, verify=True).resolve(strict=True),
+                         self.target.resolve(strict=True))
 
 
     def test_client_uses_only_local_model_argument(self):

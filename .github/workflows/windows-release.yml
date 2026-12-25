@@ -1,11 +1,11 @@
 name: CASTIEL Windows installer (preview)
 on:
   push:
-    tags: ['v0.1.0']
+    tags: ['v0.1.0-preview.1']
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish the tested installer from the exact v0.1.0 tag
+        description: Publish the tested installer from the exact v0.1.0-preview.1 tag
         type: boolean
         default: false
       qa_confirmed:
@@ -81,7 +81,7 @@ jobs:
   release:
     needs: build
     if: >-
-      github.ref == 'refs/tags/v0.1.0' &&
+      github.ref == 'refs/tags/v0.1.0-preview.1' &&
       (github.event_name == 'push' ||
       (github.event_name == 'workflow_dispatch' && inputs.publish &&
       inputs.qa_confirmed && inputs.rights_confirmed))
@@ -110,11 +110,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          tag=v0.1.0
+          tag=v0.1.0-preview.1
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "Release already exists; refusing to overwrite." >&2
             exit 1
           fi
-          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "CASTIEL v0.1.0 preview" --notes-file docs/RELEASE_NOTES_v0.1.0.md
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "CASTIEL v0.1.0-preview.1" --notes-file docs/RELEASE_NOTES_v0.1.0.md
           gh release upload "$tag" --repo "$GITHUB_REPOSITORY" release-assets/*
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease
