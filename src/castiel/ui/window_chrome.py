@@ -7,7 +7,7 @@ from ctypes import wintypes
 from PySide6.QtCore import QPoint, QRect, QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QToolButton, QVBoxLayout, QWidget
-from castiel.config.paths import PROJECT_ROOT
+from castiel.config.paths import RESOURCE_ROOT
 
 
 TITLE_STYLESHEET = """
@@ -28,7 +28,7 @@ TOP, BOTTOM = Qt.Edge.TopEdge, Qt.Edge.BottomEdge
 
 
 def _control_icon(name: str) -> QIcon:
-    return QIcon(str(PROJECT_ROOT / "assets" / "interface" / "ui" / f"window_{name}.svg"))
+    return QIcon(str(RESOURCE_ROOT / "assets" / "interface" / "ui" / f"window_{name}.svg"))
 
 
 def try_system_move(window: QWidget) -> bool:
@@ -160,7 +160,7 @@ class TitleBar(QWidget):
         icon = QLabel()
         icon.setObjectName("chromeIcon")
         icon.setFixedSize(21,21)
-        pix = QPixmap(str(PROJECT_ROOT / "assets" / "interface" / "symbols" / "castiel.png"))
+        pix = QPixmap(str(RESOURCE_ROOT / "assets" / "interface" / "symbols" / "castiel.png"))
         if not pix.isNull():
             ratio = self.devicePixelRatioF()
             pixels = max(1, round(21 * ratio))

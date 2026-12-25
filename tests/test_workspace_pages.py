@@ -9,6 +9,7 @@ from castiel.config.paths import PROJECT_ROOT
 from castiel.config.settings import SettingsStore
 from castiel.core.chat_service import ChatService
 from castiel.knowledge.store import KnowledgeStore
+from castiel.llm.model_downloads import DownloadStatus
 from castiel.llm.models import MODEL_OPTIONS, get_model_option
 from castiel.memory.store import MemoryStore
 from castiel.tools.registry import AppRegistry
@@ -31,6 +32,10 @@ class SelectableFake(FakeLLM):
         self.context_window = 4096
         self.model = MODEL_OPTIONS[0]
         self.selections = []
+        self.model_downloads = type("FakeDownloads", (), {
+            "status": lambda self, option: DownloadStatus("installed", option.size_bytes, option.size_bytes),
+            "free_bytes": lambda self: 80_000_000_000,
+        })()
 
     def select_model(self, model_id):
         self.selections.append(model_id)
@@ -228,6 +233,56 @@ class WorkspaceTest(unittest.TestCase):
         self.assertFalse(page.apply_button.isEnabled())
         page.set_busy(False)
         self.assertTrue(page.apply_button.isEnabled())
+
+    def test_model_download_button_worker_background_and_apply(self):
+        from castiel.llm.model_downloads import DownloadProgress
+        import threading
+        page = self.window.model_page
+        model = MODEL_OPTIONS[1]
+        installed = threading.Event()
+        started = threading.Event()
+        release = threading.Event()
+
+        class TestDownloads:
+            def status(self, option):
+                ready = option.id != model.id or installed.is_set()
+                return DownloadStatus("installed" if ready else "missing",
+                                      option.size_bytes if ready else 0, option.size_bytes)
+            def free_bytes(self):
+                return 80_000_000_000
+            def download(self, option, cancel, callback):
+                started.set()
+                callback(DownloadProgress(option.size_bytes // 2, option.size_bytes, 1024, "Загрузка"))
+                release.wait(2)
+                if not cancel.is_set():
+                    installed.set()
+                    callback(DownloadProgress(option.size_bytes, option.size_bytes, 0, "Готово"))
+                else:
+                    from castiel.llm.model_downloads import DownloadCancelled
+                    raise DownloadCancelled("Отмена")
+
+        page.store = TestDownloads()
+        self.window.animations.setChecked(False)
+        self.window.navigate("model")
+        page.choose(model.id)
+        self.assertFalse(started.is_set())
+        self.assertFalse(page.apply_button.isEnabled())
+        self.assertTrue(page.download_button.isEnabled())
+        try:
+            QTest.mouseClick(page.download_button, Qt.MouseButton.LeftButton)
+            self._wait(started.is_set)
+            self._wait(lambda: page.progress.value() == 500)
+            self.assertTrue(page.cancel_button.isEnabled())
+            self.window.navigate("chat")
+            self.assertEqual(self.window.current_page, "chat")
+            self.assertEqual(self.llm.model.id, MODEL_OPTIONS[0].id)
+        finally:
+            release.set()
+        self._wait(lambda: page.worker is None)
+        self.window.navigate("model")
+        self.assertTrue(page.apply_button.isEnabled())
+        QTest.mouseClick(page.apply_button, Qt.MouseButton.LeftButton)
+        self.assertEqual(self.llm.model.id, model.id)
 
     def test_file_attach_and_actual_chat_worker_preserve_draft(self):
         w = self.window

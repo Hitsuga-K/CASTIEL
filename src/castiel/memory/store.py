@@ -23,7 +23,7 @@ class MemoryStore:
 
     def __init__(self, path: Path = MEMORY_DB_FILE) -> None:
         if not is_within_project(path):
-            raise ValueError("База данных должна находиться внутри D:\\CASTIEL.")
+            raise ValueError("База данных должна находиться внутри папки CASTIEL.")
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(path, check_same_thread=False)

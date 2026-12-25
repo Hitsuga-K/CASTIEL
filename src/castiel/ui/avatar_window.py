@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from castiel.config.paths import PROJECT_ROOT
+from castiel.config.paths import RESOURCE_ROOT
 from castiel.config.settings import AppSettings, SettingsStore
 from castiel.tools.registry import AppRegistry
 from castiel.ui.app_registry_dialog import AppRegistryDialog
@@ -104,7 +104,7 @@ class AvatarWindow(QWidget):
     def __init__(self, settings_store: SettingsStore) -> None:
         super().__init__()
         self.settings_store = settings_store
-        self._sprite_pack = SpritePack(PROJECT_ROOT / "assets" / "avatar" / "sprite_pack")
+        self._sprite_pack = SpritePack(RESOURCE_ROOT / "assets" / "avatar" / "sprite_pack")
         self.motion = Motion(size=settings_store.value.avatar_size, anchors=self._sprite_pack.anchors())
         self.motion.enabled = bool(settings_store.value.avatar_walking)
         self.motion.windows_enabled = bool(settings_store.value.avatar_window_interactions)
@@ -279,7 +279,7 @@ class AvatarWindow(QWidget):
             "reading": "reading_grimoire.png", "sit": "reading_grimoire.png",
             "walk": "walking_right_transparent.gif", "climb": "walking_right_transparent.gif",
         }.get(state, "castiel_idle.webp")
-        path = PROJECT_ROOT / "assets" / "avatar" / old
+        path = RESOURCE_ROOT / "assets" / "avatar" / old
         if path.suffix.casefold() == ".gif":
             movie = QMovie(str(path), parent=self)
             movie.setScaledSize(self.avatar_label.size())
@@ -295,7 +295,7 @@ class AvatarWindow(QWidget):
         reader = QImageReader(str(path))
         image = reader.read()
         if image.isNull():
-            image = QImageReader(str(PROJECT_ROOT / "assets" / "avatar" / "castiel_idle.webp")).read()
+            image = QImageReader(str(RESOURCE_ROOT / "assets" / "avatar" / "castiel_idle.webp")).read()
         if image.isNull():
             self.avatar_label.setText("К")
             self._frame_region = None

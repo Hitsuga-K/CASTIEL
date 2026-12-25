@@ -1,3 +1,4 @@
+from castiel.config.external import external_startfile, external_popen
 import json
 import os
 import subprocess
@@ -113,7 +114,7 @@ class AppRegistry:
 
     def _write_data(self, data: dict) -> None:
         if not is_within_project(self.registry_file):
-            raise ValueError("Список приложений должен находиться внутри D:\\CASTIEL.")
+            raise ValueError("Список приложений должен находиться внутри папки CASTIEL.")
         self.registry_file.parent.mkdir(parents=True, exist_ok=True)
         self.registry_file.write_text(
             json.dumps(data, ensure_ascii=False, indent=2) + "\n",
@@ -145,9 +146,9 @@ class AppRegistry:
             if app.path.suffix.casefold() == ".lnk":
                 if os.name != "nt":
                     return "Ярлыки Windows можно открыть только в Windows."
-                os.startfile(str(app.path))  # type: ignore[attr-defined]
+                external_startfile(str(app.path))
             else:
-                subprocess.Popen(
+                external_popen(
                     [str(app.path), *app.arguments],
                     cwd=str(app.path.parent),
                     shell=False,

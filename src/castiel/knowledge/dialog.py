@@ -37,7 +37,7 @@ class KnowledgeDialog(QDialog):
         self.resize(700, 460)
 
         description = QLabel(
-            "Добавляйте только нужные файлы или папки внутри D:\\CASTIEL. "
+            "Добавляйте только нужные файлы или папки внутри папки CASTIEL. "
             "Индексация не запускается автоматически. Поддерживаются текстовые "
             "документы, код и конфигурация."
         )
@@ -89,7 +89,7 @@ class KnowledgeDialog(QDialog):
     def add_folder(self) -> None:
         folder = QFileDialog.getExistingDirectory(
             self,
-            "Выберите папку внутри D:\\CASTIEL",
+            "Выберите папку внутри папки CASTIEL",
             str(PROJECT_ROOT),
         )
         if folder:
@@ -98,7 +98,7 @@ class KnowledgeDialog(QDialog):
     def add_files(self) -> None:
         files, _selected_filter = QFileDialog.getOpenFileNames(
             self,
-            "Выберите файлы внутри D:\\CASTIEL",
+            "Выберите файлы внутри папки CASTIEL",
             str(PROJECT_ROOT),
             "Текст и исходный код (*.md *.txt *.rst *.py *.json *.toml *.yaml *.yml *.ini *.cfg *.csv);;Все файлы (*.*)",
         )

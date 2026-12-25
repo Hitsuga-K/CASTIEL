@@ -29,7 +29,7 @@ class ModelSelectionDialog(QDialog):
         self.model_combo.currentIndexChanged.connect(self._update_description)
 
         note = QLabel(
-            "Удалённые модели скачиваются при первом запросе и остаются в кэше. "
+            "Дополнительные модели можно заранее скачать во вкладке «Модель». "
             "Модели 14B и крупнее требуют много RAM и места; для ПК с 12 ГБ RAM "
             "лучше начать с Qwen3 0.6B–4B."
         )

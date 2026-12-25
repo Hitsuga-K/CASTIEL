@@ -3,10 +3,10 @@ import sys
 from PySide6.QtCore import QTimer, Qt
 from PySide6.QtGui import QColor, QCursor, QPalette
 from PySide6.QtWidgets import QMenu, QMessageBox, QSystemTrayIcon
-from castiel.config.paths import PROJECT_ROOT
+from castiel.config.paths import RESOURCE_ROOT
 
-_ARROW = (PROJECT_ROOT / "assets/interface/ui/menu_arrow.svg").as_posix()
-_CHECK = (PROJECT_ROOT / "assets/interface/ui/menu_check.svg").as_posix()
+_ARROW = (RESOURCE_ROOT / "assets/interface/ui/menu_arrow.svg").as_posix()
+_CHECK = (RESOURCE_ROOT / "assets/interface/ui/menu_check.svg").as_posix()
 MENU_STYLESHEET = """
 QMenu { background-color: #0D0D0D; color: #FFFFFF; border: 1px solid #525252;
         border-radius: 6px; padding: 5px; font-size: 13px; }

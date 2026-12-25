@@ -1,3 +1,4 @@
+from castiel.config.external import external_startfile
 import os
 import re
 from collections.abc import Iterable, Iterator
@@ -79,7 +80,7 @@ def _open_explicit_path(
     if os.name != "nt":
         return "Открытие файлов через приложение Windows по умолчанию доступно только в Windows."
     try:
-        os.startfile(str(resolved))  # type: ignore[attr-defined]
+        external_startfile(str(resolved))
     except OSError as exc:
         return f"Не удалось открыть «{resolved}»: {exc}"
     return f"Открываю «{resolved.name}» в приложении по умолчанию."

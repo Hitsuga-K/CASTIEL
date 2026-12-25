@@ -1,3 +1,4 @@
+from castiel.config.external import external_startfile
 import ctypes
 import difflib
 import os
@@ -438,13 +439,13 @@ class ComputerActionRouter:
             if isinstance(path, str) and path.startswith("shell:"):
                 if os.name != "nt":
                     return "Эта папка Windows доступна только в Windows."
-                os.startfile(path)  # type: ignore[attr-defined]
+                external_startfile(path)
             elif isinstance(path, Path):
                 resolved = path.resolve(strict=True)
                 if not resolved.exists():
                     return f"«{candidate.name}» больше не найдено."
                 if candidate.kind == "app" and resolved.suffix.casefold() in {".exe", ".lnk", ".appref-ms"}:
-                    os.startfile(str(resolved))  # type: ignore[attr-defined]
+                    external_startfile(str(resolved))
                 elif candidate.kind == "file":
                     return open_explicit_file(str(resolved), [resolved])
                 else:

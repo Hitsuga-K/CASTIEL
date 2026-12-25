@@ -1,0 +1,120 @@
+name: CASTIEL Windows installer (preview)
+on:
+  push:
+    tags: ['v0.1.0']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the tested installer from the exact v0.1.0 tag
+        type: boolean
+        default: false
+      qa_confirmed:
+        description: Manual Windows/Pentium QA completed and accepted
+        type: boolean
+        default: false
+      rights_confirmed:
+        description: Maintainer reviewed redistribution rights, notices and LGPL source obligations
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: castiel-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - name: Checkout exact source
+        uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - name: Python x64
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.13.17'
+          architecture: x64
+      - name: Install pinned verified Windows wheels
+        run: |
+          python -m pip install --only-binary=:all: --require-hashes -r packaging/requirements-ci.txt
+          python -m pip freeze --all | Out-File "$env:RUNNER_TEMP/pip-freeze.txt" -Encoding utf8
+      - name: Automatic source and Qt tests
+        env:
+          PYTHONPATH: src
+          QT_QPA_PLATFORM: offscreen
+          PYTHONDONTWRITEBYTECODE: '1'
+        run: python -m unittest discover -s tests -v
+      - name: Build offline production installer
+        run: |
+          python packaging/build_windows.py --work-dir "$env:RUNNER_TEMP/CASTIEL-build"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $session = Get-ChildItem "$env:RUNNER_TEMP/CASTIEL-build" -Directory -Filter 'build-*' | Where-Object { Test-Path (Join-Path $_.FullName 'CASTIEL_Setup.exe') } | Select-Object -First 1
+          if (-not $session) { throw 'Setup build did not produce expected output.' }
+          $out = Join-Path $env:RUNNER_TEMP 'castiel-release'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          foreach ($file in @('CASTIEL_Setup.exe','CASTIEL_Setup.sha256','build_manifest.json')) {
+            Copy-Item (Join-Path $session.FullName $file) $out
+          }
+          Copy-Item "$env:RUNNER_TEMP/pip-freeze.txt" $out
+          Copy-Item docs/THIRD_PARTY_NOTICES.md $out
+          $licenseDir = Join-Path $session.FullName 'dist/CASTIEL/licenses'
+          $runtimeDir = Join-Path $session.FullName 'dist/CASTIEL/_internal/tools/llama.cpp'
+          Copy-Item (Join-Path $runtimeDir 'LICENSE-LLVM-OpenMP') $licenseDir
+          Compress-Archive -Path "$licenseDir/*" -DestinationPath "$out/LICENSES.zip"
+      - name: Clean production setup and local inference smoke
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'castiel-release'
+          & ./packaging/ci_smoke.ps1 -SetupPath "$out/CASTIEL_Setup.exe" -ReportPath "$out/qa-report.txt"
+      - name: Upload tested unsigned installer
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: CASTIEL-Windows-x64
+          path: ${{ runner.temp }}/castiel-release/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  release:
+    needs: build
+    if: >-
+      github.ref == 'refs/tags/v0.1.0' &&
+      (github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish &&
+      inputs.qa_confirmed && inputs.rights_confirmed))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@08eba0b27e820071cde6df949e0beb9ba4906955 # v4.3.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: CASTIEL-Windows-x64
+          path: release-assets
+      - name: Verify installer and fetch LGPL corresponding sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd release-assets && sha256sum -c CASTIEL_Setup.sha256)
+          python3 packaging/fetch_release_sources.py release-assets
+          (cd release-assets && sha256sum -c QT_SOURCE_SHA256.txt)
+      - name: Create complete prerelease draft, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=v0.1.0
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite." >&2
+            exit 1
+          fi
+          gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --prerelease --title "CASTIEL v0.1.0 preview" --notes-file docs/RELEASE_NOTES_v0.1.0.md
+          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" release-assets/*
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease

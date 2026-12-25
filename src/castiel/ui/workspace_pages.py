@@ -1,16 +1,19 @@
 """Embedded CASTIEL pages; no application-level dialogs for page navigation."""
 from pathlib import Path
 import sqlite3
+import threading
 
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox, QFileDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget,
+    QListWidgetItem, QPlainTextEdit, QProgressBar, QPushButton, QVBoxLayout, QWidget,
 )
 
 from castiel.config.paths import PROJECT_ROOT, is_within_project
 from castiel.knowledge.dialog import CATEGORY_LABELS
 from castiel.knowledge.store import ALLOWED_EXTENSIONS, MAX_FILE_BYTES, ImportReport, KnowledgeStore
+from castiel.llm.model_downloads import (DownloadCancelled, ModelDownloadError, ModelDownloads,
+                                       human_bytes, physical_ram_gib)
 from castiel.llm.models import MODEL_OPTIONS, get_model_option
 from castiel.memory.store import MemoryStore
 
@@ -341,12 +344,38 @@ class ArchivePage(QWidget):
         self.notice.setText("Источник удалён только из архива.")
 
 
+class DownloadWorker(QThread):
+    progress = Signal(object)
+    result = Signal(str, str)
+
+    def __init__(self, store, option, parent=None):
+        super().__init__(parent)
+        self.store = store
+        self.option = option
+        self.cancel = threading.Event()
+
+    def run(self):
+        try:
+            self.store.download(self.option, self.cancel, self.progress.emit)
+        except DownloadCancelled as exc:
+            self.result.emit("cancelled", str(exc))
+        except (ModelDownloadError, OSError, ValueError) as exc:
+            self.result.emit("error", str(exc))
+        else:
+            self.result.emit("done", "Модель скачана и проверена. Нажмите «Применить».")
+
+
 class ModelPage(QWidget):
     requested = Signal(str)
 
-    def __init__(self, current_model_id: str, parent=None):
+    def __init__(self, current_model_id: str, parent=None, *, downloads=None):
         super().__init__(parent)
+        self.store = downloads or ModelDownloads()
         self.current_id = current_model_id
+        self.worker = None
+        self.busy = False
+        self.errors = {}
+        self.ram = physical_ram_gib()
         layout = page_layout(self, "Модель", "Чак • Локальный разум Кастиэля.")
         self.active_label = secondary()
         layout.addWidget(self.active_label)
@@ -354,19 +383,34 @@ class ModelPage(QWidget):
         for model in MODEL_OPTIONS:
             self.model_combo.addItem(model.name, model.id)
         self.model_combo.setCurrentIndex(max(0, self.model_combo.findData(current_model_id)))
-        self.model_combo.currentIndexChanged.connect(self._update_description)
-        layout.addWidget(secondary("Выберите модель"))
         layout.addWidget(self.model_combo)
         self.description = QLabel()
         self.description.setWordWrap(True)
         layout.addWidget(self.description)
-        layout.addWidget(secondary(
-            "Модель скачивается при первом запросе и остаётся в локальном кэше. "
-            "Для компьютера с 12 ГБ RAM рекомендуются Qwen3 0.6B–4B. "
-            "Более крупным моделям нужны дополнительная память и место."
-        ))
+        self.requirements = secondary()
+        layout.addWidget(self.requirements)
+        self.status_label = secondary()
+        layout.addWidget(self.status_label)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.progress.setTextVisible(False)
+        self.progress.setStyleSheet("QProgressBar { background:#151515; border:1px solid #444; "
+                                    "border-radius:4px; height:8px; max-height:8px; } "
+                                    "QProgressBar::chunk { background:white; border-radius:3px; }")
+        layout.addWidget(self.progress)
+        self.detail = secondary()
+        layout.addWidget(self.detail)
+        row = QHBoxLayout()
+        self.download_button = QPushButton("Скачать")
+        self.cancel_button = QPushButton("Отменить")
+        self.cancel_button.setEnabled(False)
+        self.download_button.clicked.connect(self.start_download)
+        self.cancel_button.clicked.connect(self.cancel_download)
+        row.addWidget(self.download_button)
+        row.addWidget(self.cancel_button)
+        layout.addLayout(row)
         layout.addStretch(1)
-        self.notice = secondary()
+        self.notice = secondary("Загрузка начинается только по кнопке.")
         layout.addWidget(self.notice)
         row = QHBoxLayout()
         self.apply_button = QPushButton("Применить")
@@ -377,12 +421,98 @@ class ModelPage(QWidget):
         row.addWidget(self.apply_button)
         row.addWidget(self.reset_button)
         layout.addLayout(row)
-        self._update_description()
+        self.model_combo.currentIndexChanged.connect(self._selection_changed)
         self.set_active(current_model_id)
 
-    def _update_description(self):
-        option = get_model_option(str(self.model_combo.currentData()))
-        self.description.setText(option.description)
+    def current_option(self):
+        return get_model_option(str(self.model_combo.currentData()))
+
+    def choose(self, model_id):
+        if self.worker is None:
+            self.model_combo.setCurrentIndex(max(0, self.model_combo.findData(model_id)))
+        self.refresh()
+
+    def _selection_changed(self):
+        self.notice.setText("Загрузка начинается только по кнопке.")
+        self.refresh()
+
+    def refresh(self):
+        option = self.current_option()
+        self.description.setText(option.description + f"\nИсточник: {option.hf_repo or 'недоступен'}")
+        try:
+            status = self.store.status(option)
+            free = self.store.free_bytes()
+        except (ModelDownloadError, OSError, ValueError) as exc:
+            self.status_label.setText(f"Недоступна: {exc}")
+            self.apply_button.setEnabled(False)
+            self.download_button.setEnabled(False)
+            return
+        warning = ""
+        if self.ram is not None and self.ram < option.ram_gib:
+            warning = " • Внимание: мало RAM"
+        ram = f"RAM от {option.ram_gib} ГиБ"
+        if self.ram is not None:
+            ram += f" (ПК: {self.ram:.1f} ГиБ)"
+        self.requirements.setText(f"{human_bytes(option.size_bytes)} • {ram}{warning}\n"
+                                  f"Свободно на диске: {human_bytes(free)}")
+        states = {"installed": "Скачана", "partial": "Частично скачана", "missing": "Не скачана",
+                  "conflict": "Ошибка: несовпадающий файл", "unavailable": "Недоступна"}
+        if self.worker is None:
+            state = states[status.state]
+            if option.id in self.errors and status.state != "installed":
+                state = "Ошибка • можно повторить"
+            self.status_label.setText(state)
+            self.progress.setValue(int(status.completed * 1000 / max(1, status.total)))
+            self.detail.setText(f"{human_bytes(status.completed)} / {human_bytes(status.total)}")
+        available = status.state in {"partial", "missing"} and not self.worker
+        enough_disk = free >= status.total - status.completed + 64 * 1024**2
+        self.download_button.setText("Продолжить" if status.state == "partial" else
+                                     "Повторить" if option.id in self.errors else "Скачать")
+        self.download_button.setEnabled(available and enough_disk)
+        if available and not enough_disk:
+            self.notice.setText("Недостаточно места для загрузки.")
+        self.apply_button.setEnabled(status.state == "installed" and not self.busy and self.worker is None)
+        self.model_combo.setEnabled(self.worker is None)
+        self.reset_button.setEnabled(self.worker is None)
+
+    def start_download(self):
+        if self.worker is not None or not self.download_button.isEnabled():
+            return
+        option = self.current_option()
+        self.errors.pop(option.id, None)
+        self.worker = DownloadWorker(self.store, option, self)
+        self.worker.progress.connect(self._received_progress)
+        self.worker.result.connect(self._received_result)
+        self.worker.finished.connect(self._download_finished)
+        self.notice.setText("Можно продолжать пользоваться CASTIEL во время загрузки.")
+        self.status_label.setText("Загрузка…")
+        self.cancel_button.setEnabled(True)
+        self.refresh()
+        self.worker.start()
+
+    def cancel_download(self):
+        if self.worker is not None:
+            self.worker.cancel.set()
+            self.cancel_button.setEnabled(False)
+            self.notice.setText("Отмена… скачанная часть сохранится.")
+
+    def _received_progress(self, progress):
+        self.status_label.setText(progress.phase)
+        self.progress.setValue(int(progress.completed * 1000 / max(1, progress.total)))
+        speed = f" • {human_bytes(int(progress.speed))}/с" if progress.speed else ""
+        self.detail.setText(f"{human_bytes(progress.completed)} / {human_bytes(progress.total)}{speed}")
+
+    def _received_result(self, state, message):
+        if state == "error":
+            self.errors[self.current_option().id] = message
+        self.notice.setText(message)
+
+    def _download_finished(self):
+        worker, self.worker = self.worker, None
+        if worker is not None:
+            worker.deleteLater()
+        self.cancel_button.setEnabled(False)
+        self.refresh()
 
     def set_active(self, model_id: str):
         self.current_id = model_id
@@ -390,15 +520,18 @@ class ModelPage(QWidget):
         self.reset_selection()
 
     def reset_selection(self):
-        self.model_combo.setCurrentIndex(max(0, self.model_combo.findData(self.current_id)))
-        self.notice.setText("Выбор сохранится после нажатия «Применить».")
+        self.choose(self.current_id)
 
     def set_busy(self, busy: bool):
-        self.apply_button.setEnabled(not busy)
+        self.busy = busy
         if busy:
             self.notice.setText("Дождитесь текущего ответа, чтобы сменить модель.")
-        elif self.notice.text() == "Дождитесь текущего ответа, чтобы сменить модель.":
-            self.notice.setText("Можно выбрать другую модель.")
+        self.refresh()
+
+    def wait_for_worker(self):
+        if self.worker is not None:
+            self.worker.cancel.set()
+            self.worker.wait()
 
 
 class FilePage(QWidget):

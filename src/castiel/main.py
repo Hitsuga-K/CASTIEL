@@ -101,9 +101,11 @@ def main() -> int:
             return
         try:
             selected = llm.select_model(model_id)
-        except ValueError as exc:
+        except (ValueError, RuntimeError, OSError) as exc:
             model_actions[llm.model.id].setChecked(True)
-            dialog_notice(chat, "Модель CASTIEL", str(exc))
+            chat.choose_model()
+            chat.model_page.choose(model_id)
+            chat.model_page.notice.setText(str(exc))
             return
         model_actions[selected.id].setChecked(True)
         chat.update_model_selection(selected)

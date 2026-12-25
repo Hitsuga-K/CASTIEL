@@ -1,3 +1,4 @@
+from castiel.config.external import external_search_paths
 import os
 import re
 import urllib.parse
@@ -41,9 +42,10 @@ def _open_url(url: str, action: str) -> str | None:
         return "Открытие системного браузера доступно только в Windows."
 
     try:
-        opened = webbrowser.open_new(url)
-        if not opened:
+        with external_search_paths():
             opened = webbrowser.open_new(url)
+            if not opened:
+                opened = webbrowser.open_new(url)
     except (OSError, webbrowser.Error) as exc:
         return f"Не удалось {action} в браузере по умолчанию: {exc}"
 

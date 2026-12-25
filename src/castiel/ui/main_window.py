@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
     QPlainTextEdit, QPushButton, QStackedWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
-from castiel.config.paths import PROJECT_ROOT
+from castiel.config.paths import RESOURCE_ROOT
 from castiel.config.settings import SettingsStore
 from castiel.core.chat_service import ChatService
 from castiel.knowledge.store import KnowledgeStore
@@ -80,7 +80,7 @@ class ChatWindow(QMainWindow):
             button.setProperty("nav", True)
             button.setCheckable(True)
             # Small symbolic identifier beside the label, separate from portrait.
-            icon = PROJECT_ROOT / "assets" / "interface" / "symbols" / f"{theme.asset}.png"
+            icon = RESOURCE_ROOT / "assets" / "interface" / "symbols" / f"{theme.asset}.png"
             if icon.is_file():
                 button.setIcon(QIcon(str(icon)))
             button.clicked.connect(lambda _checked=False, key=page: self.navigate(key))
@@ -124,7 +124,7 @@ class ChatWindow(QMainWindow):
         self.chat_page = self._build_chat_page()
         self.memory_page = MemoryPage(memory)
         self.archive_page = ArchivePage(knowledge)
-        self.model_page = ModelPage(self.service.llm.model.id)
+        self.model_page = ModelPage(self.service.llm.model.id, downloads=getattr(self.service.llm, "model_downloads", None))
         self.file_page = FilePage()
         self.pages = {
             "chat": self.chat_page, "archive": self.archive_page,
@@ -254,6 +254,8 @@ class ChatWindow(QMainWindow):
     def navigate(self, page: str, *, record: bool = True) -> None:
         if page not in self.pages:
             return
+        if page == "model":
+            self.model_page.refresh()
         if page == self._current_page:
             self.nav_buttons[page].setChecked(True)
             return
@@ -480,3 +482,4 @@ class ChatWindow(QMainWindow):
         if worker is not None and worker.isRunning():
             worker.wait()
         self.archive_page.wait_for_worker()
+        self.model_page.wait_for_worker()

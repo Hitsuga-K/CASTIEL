@@ -7,7 +7,7 @@ from PySide6.QtCore import Property, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
 from PySide6.QtWidgets import QWidget
 
-from castiel.config.paths import PROJECT_ROOT
+from castiel.config.paths import RESOURCE_ROOT
 
 
 STYLESHEET = """
@@ -74,14 +74,14 @@ PAGE_ORDER = tuple(PAGE_THEMES)
 
 
 def _asset(theme: PageTheme, symbol: bool = False) -> QPixmap:
-    base = PROJECT_ROOT / "assets" / "interface"
+    base = RESOURCE_ROOT / "assets" / "interface"
     path = (base / "symbols" if symbol else base) / f"{theme.asset}.png"
     # Compatibility with the previously discussed theme directory, if supplied.
     if not path.is_file():
         fallback_name = {"castiel": "chat", "sam": "archive", "dean": "memory",
                          "chuck": "model", "crowley": "select_file"}[theme.asset]
-        path = (PROJECT_ROOT / "assets" / "theme" / "symbols" / f"{theme.asset}.png"
-                if symbol else PROJECT_ROOT / "assets" / "theme" / f"{fallback_name}.png")
+        path = (RESOURCE_ROOT / "assets" / "theme" / "symbols" / f"{theme.asset}.png"
+                if symbol else RESOURCE_ROOT / "assets" / "theme" / f"{fallback_name}.png")
     pixmap = QPixmap(str(path)) if path.is_file() else QPixmap()
     # The designer's assets intentionally have black padding. Crop only while
     # displaying, using checked bounding boxes; original PNGs remain unchanged.

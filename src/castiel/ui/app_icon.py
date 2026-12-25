@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication, QStyle
 
-from castiel.config.paths import PROJECT_ROOT
+from castiel.config.paths import RESOURCE_ROOT
 
 APP_USER_MODEL_ID = "CASTIEL.DesktopAssistant"
 
@@ -28,7 +28,7 @@ def set_windows_app_identity() -> bool:
         return False
 
 
-def castiel_icon(root: Path = PROJECT_ROOT) -> QIcon:
+def castiel_icon(root: Path = RESOURCE_ROOT) -> QIcon:
     """Prefer the multi-resolution ICO; keep a PNG/legacy fallback."""
     for relative in (
         "assets/interface/icon/castiel.ico",

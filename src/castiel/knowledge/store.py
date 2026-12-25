@@ -68,7 +68,7 @@ class KnowledgeStore:
 
     def __init__(self, path: Path) -> None:
         if not is_within_project(path):
-            raise ValueError("Архив знаний должен находиться внутри D:\\CASTIEL.")
+            raise ValueError("Архив знаний должен находиться внутри папки CASTIEL.")
         path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
         self._connection = sqlite3.connect(path, check_same_thread=False)
@@ -108,7 +108,7 @@ class KnowledgeStore:
         except OSError as exc:
             raise ValueError(f"Не удалось открыть выбранный источник: {exc}") from exc
         if not is_within_project(selected):
-            raise ValueError("Можно добавлять источники только из D:\\CASTIEL.")
+            raise ValueError("Можно добавлять источники только из папки CASTIEL.")
 
         skipped = 0
         if selected.is_file():
@@ -331,7 +331,7 @@ class KnowledgeStore:
         if location is None:
             return "Этот путь не найден среди выбранных источников архива. Ничего не открыто."
         if not location.path.exists() or not is_within_project(location.path):
-            return "Выбранный источник больше недоступен или находится вне D:\\CASTIEL."
+            return "Выбранный источник больше недоступен или находится вне папки CASTIEL."
         if os.name != "nt":
             return "Открытие файлов и папок доступно только в Windows."
         try:

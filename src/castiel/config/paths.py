@@ -26,8 +26,24 @@ def _find_project_root() -> Path:
     return Path(__file__).resolve().parents[3]
 
 
-PROJECT_ROOT = _find_project_root()
-SOURCE_ROOT = PROJECT_ROOT / "src" / "castiel"
+PACKAGED = bool(getattr(sys, "frozen", False))
+
+
+def packaged_roots(bundle: Path, local_app_data: Path) -> tuple[Path, Path]:
+    """Resources are installed separately; private data remains in the user profile."""
+    return bundle.resolve(), (local_app_data / "CASTIEL").resolve()
+
+
+if PACKAGED:
+    # PyInstaller's _MEIPASS points to the onedir _internal directory.
+    RESOURCE_ROOT, PROJECT_ROOT = packaged_roots(
+        Path(sys._MEIPASS), Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    )
+else:
+    PROJECT_ROOT = _find_project_root()
+    RESOURCE_ROOT = PROJECT_ROOT
+
+SOURCE_ROOT = RESOURCE_ROOT / "src" / "castiel"
 PERSONALITY_FILE = SOURCE_ROOT / "personality" / "profile.md"
 ALLOWED_APPS_FILE = PROJECT_ROOT / "config" / "allowed_apps.json"
 SETTINGS_FILE = PROJECT_ROOT / "data" / "settings.json"
@@ -35,7 +51,7 @@ MEMORY_DB_FILE = PROJECT_ROOT / "data" / "memory" / "castiel.sqlite3"
 KNOWLEDGE_DB_FILE = PROJECT_ROOT / "data" / "knowledge" / "archive.sqlite3"
 LOG_DIR = PROJECT_ROOT / "data" / "logs"
 MODEL_FILE = PROJECT_ROOT / "models" / "qwen3-0.6b-q4_k_m.gguf"
-LLAMA_SERVER_FILE = PROJECT_ROOT / "tools" / "llama.cpp" / "llama-server.exe"
+LLAMA_SERVER_FILE = RESOURCE_ROOT / "tools" / "llama.cpp" / "llama-server.exe"
 
 
 def is_within_project(path: Path) -> bool:

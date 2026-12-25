@@ -7,8 +7,10 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from castiel.config.paths import LOG_DIR
+from castiel.config.paths import LOG_DIR, PACKAGED, PROJECT_ROOT
+from castiel.config.external import external_popen
 from castiel.config.settings import AppSettings, SettingsStore
+from castiel.llm.model_downloads import ModelDownloadError, ModelDownloads
 from castiel.llm.models import ModelOption, get_model_option
 
 
@@ -38,6 +40,13 @@ class LlamaCppClient:
         self.using_byte_estimate = False
 
     @property
+    def model_downloads(self) -> ModelDownloads:
+        if not hasattr(self, '_model_downloads'):
+            self._model_downloads = ModelDownloads(
+                default_path=self._settings_store.resolve_project_path(self._settings.model_path))
+        return self._model_downloads
+
+    @property
     def model(self) -> ModelOption:
         return get_model_option(self._settings.model_id)
 
@@ -52,26 +61,27 @@ class LlamaCppClient:
 
     def select_model(self, model_id: str) -> ModelOption:
         selected = get_model_option(model_id)
+        try:
+            self.model_downloads.local_path(selected)
+        except ModelDownloadError as exc:
+            raise ModelUnavailableError(str(exc)) from exc
         if selected.id == self._settings.model_id:
             return selected
         self.shutdown()
         self._settings = self._settings_store.update(model_id=selected.id)
         return selected
 
-    def _get_executable_and_model(self) -> tuple[Path, ModelOption, Path | None]:
-        executable = self._settings_store.resolve_project_path(self._settings.server_path)
+    def _get_executable_and_model(self) -> tuple[Path, ModelOption, Path]:
+        executable = self._settings_store.resolve_server_path()
         if not executable.is_file():
-            raise ModelUnavailableError(
-                "Не найден llama-server.exe. Разместите CPU-сборку в tools/llama.cpp/."
-            )
+            raise ModelUnavailableError("Не найден llama-server.exe. " + (
+                "Повторите установку CASTIEL_Setup.exe." if PACKAGED else
+                "Разместите CPU-сборку в tools/llama.cpp/."))
         option = self.model
-        model_path = None
-        if option.hf_repo is None:
-            model_path = self._settings_store.resolve_project_path(self._settings.model_path)
-            if not model_path.is_file():
-                raise ModelUnavailableError(
-                    "Не найдена модель Qwen3-0.6B. Ожидается файл models/qwen3-0.6b-q4_k_m.gguf."
-                )
+        try:
+            model_path = self.model_downloads.local_path(option, verify=True)
+        except (ModelDownloadError, OSError) as exc:
+            raise ModelUnavailableError(str(exc)) from exc
         return executable, option, model_path
 
     @staticmethod
@@ -88,13 +98,7 @@ class LlamaCppClient:
         LOG_DIR.mkdir(parents=True, exist_ok=True)
         self._log_handle = (LOG_DIR / "llama-server.log").open("ab")
         port = self._free_local_port()
-        command = [
-            str(executable),
-        ]
-        if model.hf_repo:
-            command.extend(["--hf-repo", model.hf_repo])
-        elif model_path is not None:
-            command.extend(["--model", str(model_path)])
+        command = [str(executable), "--model", str(model_path)]
         command.extend([
             "--host",
             "127.0.0.1",
@@ -110,8 +114,13 @@ class LlamaCppClient:
             "--jinja",
         ])
         creation_flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        child_env = None
+        if PACKAGED:
+            cache = PROJECT_ROOT / "models" / "cache"
+            cache.mkdir(parents=True, exist_ok=True)
+            child_env = {**os.environ, "LLAMA_CACHE": str(cache)}
         try:
-            self._process = subprocess.Popen(
+            self._process = external_popen(
                 command,
                 cwd=str(executable.parent),
                 stdin=subprocess.DEVNULL,
@@ -120,13 +129,14 @@ class LlamaCppClient:
                 shell=False,
                 close_fds=True,
                 creationflags=creation_flags,
+                env=child_env,
             )
         except OSError as exc:
             self._close_log()
             raise ModelUnavailableError(f"Не удалось запустить локальный сервер модели: {exc}") from exc
 
         self._base_url = f"http://127.0.0.1:{port}"
-        startup_timeout = 1800 if model.hf_repo else 90
+        startup_timeout = 300 if model.size_bytes > 5_000_000_000 else 90
         deadline = time.monotonic() + startup_timeout
         while time.monotonic() < deadline:
             if self._process.poll() is not None:
@@ -144,7 +154,7 @@ class LlamaCppClient:
         self.shutdown()
         raise ModelUnavailableError(
             f"Модель не ответила за {startup_timeout} секунд. "
-            "Первое скачивание может занять время. Журнал: data/logs/llama-server.log."
+            "Загрузка модели в память может занять время. Журнал: data/logs/llama-server.log."
         )
 
     def _local_json(self, endpoint: str, payload: dict) -> dict:
